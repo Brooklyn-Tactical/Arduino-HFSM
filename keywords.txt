@@ -1,0 +1,25 @@
+# Syntax Coloring Map for HFSM Library
+# https://arduino.github.io/arduino-cli/latest/library-specification/#keywords
+
+# Datatypes (KEYWORD1)
+State	KEYWORD1
+StateMachine	KEYWORD1
+Event	KEYWORD1
+Transition	KEYWORD1
+GuardFunc	KEYWORD1
+
+# Methods and Functions (KEYWORD2)
+begin	KEYWORD2
+dispatch	KEYWORD2
+transition	KEYWORD2
+update	KEYWORD2
+current	KEYWORD2
+enter	KEYWORD2
+exit	KEYWORD2
+handleEvent	KEYWORD2
+transitions	KEYWORD2
+transitionCount	KEYWORD2
+
+# Constants (LITERAL1)
+MAX_DEPTH	LITERAL1
+
