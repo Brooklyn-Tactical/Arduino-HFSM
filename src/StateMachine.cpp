@@ -17,8 +17,9 @@ namespace hfsm {
 // Construction
 // -----------------------------------------------------------------------
 
-StateMachine::StateMachine()
+StateMachine::StateMachine(StateChangeListener listener)
     : m_current(nullptr)
+    , m_listener(listener)
 {}
 
 // -----------------------------------------------------------------------
@@ -29,6 +30,7 @@ void StateMachine::begin(State* initialState)
 {
     if (!initialState) return;
 
+    State* previous = m_current;  // nullptr on first call
     m_current = initialState;
 
     // Build path from root down to initialState so we can enter in order.
@@ -40,6 +42,11 @@ void StateMachine::begin(State* initialState)
     // path[0] = leaf, path[count-1] = root.  Enter root first.
     for (int8_t i = static_cast<int8_t>(count) - 1; i >= 0; --i) {
         path[i]->enter();
+    }
+
+    // Notify listener — no event triggered this (nullptr).
+    if (m_listener) {
+        m_listener(previous, m_current, nullptr);
     }
 }
 
@@ -66,7 +73,7 @@ void StateMachine::dispatch(const Event& e)
 
             if (tEvent == e.type) {
                 if (!tGuard || tGuard(e)) {
-                    transition(tTarget);
+                    transitionWithEvent(tTarget, &e);  // pass triggering event
                     return;  // event consumed by transition
                 }
             }
@@ -84,24 +91,40 @@ void StateMachine::dispatch(const Event& e)
 }
 
 // -----------------------------------------------------------------------
-// transition — LCA-based hierarchical transition
+// transition — public API: LCA-based transition with no associated event
 // -----------------------------------------------------------------------
 
 void StateMachine::transition(State* target)
 {
-    if (!target)   return;
+    transitionWithEvent(target, nullptr);
+}
+
+// -----------------------------------------------------------------------
+// transitionWithEvent — shared implementation for all transition paths
+// -----------------------------------------------------------------------
+
+void StateMachine::transitionWithEvent(State* target, const Event* e)
+{
+    if (!target) return;
     if (!m_current) {
-        // No current state — just enter the target path.
+        // No current state — delegate to begin() which handles entry and
+        // fires the listener itself (with nullptr event).
         begin(target);
         return;
     }
     if (m_current == target) return;  // already there
 
-    State* lca = findLCA(m_current, target);
+    State* previous = m_current;
+    State* lca      = findLCA(m_current, target);
 
     exitUpTo(m_current, lca);
     m_current = target;
     enterDownTo(lca, target);
+
+    // Notify listener after entry is complete.
+    if (m_listener) {
+        m_listener(previous, m_current, e);
+    }
 }
 
 // -----------------------------------------------------------------------

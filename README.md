@@ -10,6 +10,7 @@ A lightweight, deterministic hierarchical finite state machine library designed 
 - **LCA-based transitions** — exits from current state up to the lowest common ancestor, then enters down to the target (deterministic ordering)
 - **Entry / exit actions** — virtual `enter()` and `exit()` hooks called during transitions
 - **Periodic update hook** — virtual `update()` called each `loop()` iteration for the active state
+- **State change listener** — optional callback fired on every transition with the previous state, new state, and triggering event
 - **No heap allocation** — all states and transitions are statically allocated
 - **No STL dependencies** — plain C++ with `stdint.h` only
 - **Arduino `loop()` compatible** — cooperative, non-blocking design
@@ -88,6 +89,20 @@ static const Transition myTransitions[] PROGMEM = {
 };
 ```
 
+### `StateChangeListener`
+
+Optional callback invoked after every state change.
+
+```cpp
+typedef void (*StateChangeListener)(State* previous, State* next, const Event* e);
+```
+
+| Parameter | Description |
+|---|---|
+| `previous` | State that was active before the transition (`nullptr` on the first `begin()` call) |
+| `next` | State that is now active |
+| `e` | Pointer to the event that triggered the transition, or `nullptr` if the transition was not event-driven (`begin()` or a direct `transition()` call) |
+
 ### `StateMachine`
 
 The orchestrator that tracks the current state and dispatches events.
@@ -95,6 +110,9 @@ The orchestrator that tracks the current state and dispatches events.
 ```cpp
 class StateMachine {
 public:
+    // listener is optional — omit or pass nullptr to disable notifications
+    explicit StateMachine(StateChangeListener listener = nullptr);
+
     void   begin(State* initialState);    // Set initial state, enter from root down
     void   dispatch(const Event& e);      // Dispatch event with bubbling
     void   transition(State* target);     // Perform LCA-based transition
@@ -210,20 +228,41 @@ static const hfsm::Transition armedTransitions[] PROGMEM = {
 
 Order matters — the first matching entry wins.
 
-### 6. Run the State Machine
+### 6. Optionally Define a State Change Listener
+
+The listener is a plain function called after every transition. The `e` parameter is `nullptr` when the change was not triggered by an event.
 
 ```cpp
-hfsm::StateMachine fsm;
+void onStateChange(hfsm::State* prev, hfsm::State* next, const hfsm::Event* e) {
+    Serial.print(prev ? prev->name : "none");
+    Serial.print(F(" -> "));
+    Serial.print(next ? next->name : "none");
+    if (e) {
+        Serial.print(F("  [event type="));
+        Serial.print(e->type);
+        Serial.print(F("]"));
+    }
+    Serial.println();
+}
+```
+
+### 7. Run the State Machine
+
+Pass the listener to the constructor (or omit it entirely — the argument defaults to `nullptr`).
+
+```cpp
+hfsm::StateMachine fsm(onStateChange);   // with listener
+// hfsm::StateMachine fsm;              // without listener — also valid
 
 void setup() {
     Serial.begin(115200);
-    fsm.begin(&idleState);
+    fsm.begin(&idleState);               // fires listener: nullptr -> Idle, e=nullptr
 }
 
 void loop() {
     // Poll your event sources
     if (buttonPressed()) {
-        fsm.dispatch(hfsm::Event(EVT_BUTTON));
+        fsm.dispatch(hfsm::Event(EVT_BUTTON));  // fires listener with &event on transition
     }
 
     // Periodic state processing
@@ -246,7 +285,8 @@ On a 32-bit MCU (ESP8266):
 | `Event` | 8 bytes |
 | `Transition` | 8 bytes (in flash with PROGMEM) |
 | `State` (base) | ~16 bytes (vtable ptr + parent ptr + name ptr) |
-| `StateMachine` | 4 bytes (one pointer) |
+| `StateMachine` (no listener) | 4 bytes (one state pointer) |
+| `StateMachine` (with listener) | 8 bytes (state pointer + function pointer) |
 
 The library adds approximately 72–132 bytes of RAM and 2–3 KB of flash over the bare Arduino framework.
 

@@ -12,6 +12,8 @@
 //   1. Find the Lowest Common Ancestor (LCA) of current and target.
 //   2. Exit states from current up to (but not including) the LCA.
 //   3. Enter states from the LCA down to the target.
+//   4. If a StateChangeListener was provided, call it with
+//      (previousState, newState, event*).
 //
 // All operations are iterative with a small fixed stack (MAX_DEPTH).
 
@@ -24,22 +26,38 @@
 
 namespace hfsm {
 
+/// Callback invoked after every state change.
+///
+/// Parameters:
+///   previous — the state that was active before the transition
+///              (nullptr when called from begin() with no prior state)
+///   next     — the state that is now active
+///   e        — pointer to the event that triggered the transition,
+///              or nullptr if the transition was not event-driven
+///              (i.e. begin() or a direct transition() call)
+typedef void (*StateChangeListener)(State* previous, State* next, const Event* e);
+
 class StateMachine {
 public:
-    StateMachine();
+    /// Construct a StateMachine with an optional state-change listener.
+    /// The listener may be nullptr (default) to disable notifications.
+    explicit StateMachine(StateChangeListener listener = nullptr);
 
     /// Initialize the state machine with the given starting state.
-    /// Calls enter() on the initial state (and its ancestors from root down).
+    /// Calls enter() on all ancestors from root down to initialState,
+    /// then fires the StateChangeListener with (nullptr, initialState, nullptr).
     void begin(State* initialState);
 
     /// Dispatch an event to the current state.
     /// Evaluates transition tables first, then handleEvent(), bubbling
     /// up the hierarchy until the event is consumed or the root is reached.
+    /// Any resulting transition fires the StateChangeListener with the event.
     void dispatch(const Event& e);
 
     /// Perform a hierarchical transition to the target state.
     /// Exits up to the LCA, then enters down to the target.
-    /// Does nothing if target is null.
+    /// Fires the StateChangeListener with (previous, target, nullptr).
+    /// Does nothing if target is null or already current.
     void transition(State* target);
 
     /// Call update() on the current active state.
@@ -49,7 +67,12 @@ public:
     State* current() const;
 
 private:
-    State* m_current;
+    State*               m_current;
+    StateChangeListener  m_listener;
+
+    /// Internal transition implementation shared by begin(), dispatch(),
+    /// and transition().  Carries the triggering event (or nullptr).
+    void transitionWithEvent(State* target, const Event* e);
 
     /// Find the lowest common ancestor of two states.
     /// Returns nullptr if they share no common ancestor.
